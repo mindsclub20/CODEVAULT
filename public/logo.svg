@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 160" fill="none">
+  <defs>
+    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B82F6"/>
+      <stop offset="50%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+  </defs>
+  <!-- Left brace circuit -->
+  <path d="M70 20 C40 20 28 40 28 55 L28 70 C28 82 18 90 8 90 C18 90 28 98 28 110 L28 125 C28 140 40 160 70 160" stroke="url(#g)" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <circle cx="28" cy="55" r="4" fill="url(#g)"/>
+  <circle cx="28" cy="110" r="4" fill="url(#g)"/>
+  <circle cx="8" cy="90" r="4" fill="url(#g)"/>
+  <!-- Right brace circuit -->
+  <path d="M130 20 C160 20 172 40 172 55 L172 70 C172 82 182 90 192 90 C182 90 172 98 172 110 L172 125 C172 140 160 160 130 160" stroke="url(#g)" stroke-width="10" stroke-linecap="round" fill="none"/>
+  <circle cx="172" cy="55" r="4" fill="url(#g)"/>
+  <circle cx="172" cy="110" r="4" fill="url(#g)"/>
+  <circle cx="192" cy="90" r="4" fill="url(#g)"/>
+  <!-- Circuit traces -->
+  <path d="M55 45 H85 M55 70 H75 M55 100 H80 M55 130 H85" stroke="url(#g)" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+  <path d="M145 45 H115 M145 70 H125 M145 100 H120 M145 130 H115" stroke="url(#g)" stroke-width="3" stroke-linecap="round" opacity="0.7"/>
+  <text x="100" y="98" text-anchor="middle" font-family="system-ui,sans-serif" font-weight="700" font-size="22" fill="url(#g)">CODE</text>
+</svg>

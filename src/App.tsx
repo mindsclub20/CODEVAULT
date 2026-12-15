@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react'
 import {
   ChevronDown,
-  Infinity,
   Menu,
   X,
   Folder,
@@ -14,6 +13,9 @@ import {
   MessageSquare,
   HardDrive,
   Github,
+  Plus,
+  Trash2,
+  Check,
 } from 'lucide-react'
 
 const BG_VIDEO =
@@ -36,11 +38,28 @@ interface VaultItem {
   type: 'file' | 'folder' | 'template' | 'prompt'
   created: number
   content?: string
+  accountId?: string
 }
 
-interface Accounts {
-  github?: { token: string; owner: string; repo: string }
-  drive?: { token: string }
+interface GitHubAccount {
+  id: string
+  label: string
+  token: string
+  owner: string
+  repo: string
+}
+
+interface DriveAccount {
+  id: string
+  label: string
+  token: string
+}
+
+interface AccountsData {
+  github: GitHubAccount[]
+  drive: DriveAccount[]
+  activeGithubId?: string
+  activeDriveId?: string
 }
 
 interface NavLink {
@@ -69,12 +88,39 @@ function setLoggedIn(v: boolean) {
   if (v) sessionStorage.setItem('cv_auth', '1')
   else sessionStorage.removeItem('cv_auth')
 }
-function getAccounts(): Accounts {
-  return JSON.parse(localStorage.getItem('cv_accounts') || '{}')
+
+function getAccounts(): AccountsData {
+  const raw = localStorage.getItem('cv_accounts')
+  if (!raw) return { github: [], drive: [] }
+  try {
+    const parsed = JSON.parse(raw)
+    // migrate old single-account shape
+    if (parsed.github && !Array.isArray(parsed.github)) {
+      const g = parsed.github
+      return {
+        github: g.token
+          ? [{ id: crypto.randomUUID(), label: g.owner || 'GitHub', token: g.token, owner: g.owner || '', repo: g.repo || '' }]
+          : [],
+        drive: parsed.drive?.token
+          ? [{ id: crypto.randomUUID(), label: 'Drive', token: parsed.drive.token }]
+          : [],
+      }
+    }
+    return {
+      github: parsed.github || [],
+      drive: parsed.drive || [],
+      activeGithubId: parsed.activeGithubId,
+      activeDriveId: parsed.activeDriveId,
+    }
+  } catch {
+    return { github: [], drive: [] }
+  }
 }
-function saveAccounts(a: Accounts) {
+
+function saveAccounts(a: AccountsData) {
   localStorage.setItem('cv_accounts', JSON.stringify(a))
 }
+
 function getItems(): VaultItem[] {
   return JSON.parse(localStorage.getItem('cv_items') || '[]')
 }
@@ -90,6 +136,12 @@ function fileToBase64(file: File): Promise<string> {
   })
 }
 
+function Logo({ className = 'w-8 h-8' }: { className?: string }) {
+  return (
+    <img src="/logo.svg" alt="CODEVAULT" className={className} />
+  )
+}
+
 export default function App() {
   const [loggedIn, setLoggedInState] = useState(isLoggedIn())
   const [menuOpen, setMenuOpen] = useState(false)
@@ -99,22 +151,23 @@ export default function App() {
   const [currentPath, setCurrentPath] = useState('/')
   const [items, setItems] = useState<VaultItem[]>([])
   const [storageTarget, setStorageTarget] = useState<StorageTarget>('local')
-  const [ghToken, setGhToken] = useState('')
-  const [ghOwner, setGhOwner] = useState('')
-  const [ghRepo, setGhRepo] = useState('')
-  const [gdToken, setGdToken] = useState('')
+  const [accounts, setAccounts] = useState<AccountsData>({ github: [], drive: [] })
   const [newPass, setNewPass] = useState('')
   const [verifyEmail, setVerifyEmail] = useState('')
   const [statusMsg, setStatusMsg] = useState('')
 
+  // form for adding accounts
+  const [ghLabel, setGhLabel] = useState('')
+  const [ghToken, setGhToken] = useState('')
+  const [ghOwner, setGhOwner] = useState('')
+  const [ghRepo, setGhRepo] = useState('')
+  const [gdLabel, setGdLabel] = useState('')
+  const [gdToken, setGdToken] = useState('')
+
   useEffect(() => {
     if (loggedIn) {
       setItems(getItems())
-      const a = getAccounts()
-      setGhToken(a.github?.token || '')
-      setGhOwner(a.github?.owner || '')
-      setGhRepo(a.github?.repo || '')
-      setGdToken(a.drive?.token || '')
+      setAccounts(getAccounts())
     }
   }, [loggedIn])
 
@@ -133,6 +186,11 @@ export default function App() {
     setLoggedInState(false)
   }
 
+  const persistAccounts = (next: AccountsData) => {
+    setAccounts(next)
+    saveAccounts(next)
+  }
+
   const addItem = (item: VaultItem) => {
     const next = [...items, item]
     setItems(next)
@@ -145,17 +203,18 @@ export default function App() {
     saveItems(next)
   }
 
+  const activeGithub = accounts.github.find((g) => g.id === accounts.activeGithubId) || accounts.github[0]
+
   const uploadToGitHub = async (file: File, path: string) => {
-    const a = getAccounts().github
-    if (!a?.token || !a.owner || !a.repo) return false
+    if (!activeGithub?.token || !activeGithub.owner || !activeGithub.repo) return false
     const content = await fileToBase64(file)
     const apiPath = (path === '/' ? '' : path.slice(1) + '/') + file.name
     const res = await fetch(
-      `https://api.github.com/repos/${a.owner}/${a.repo}/contents/${apiPath}`,
+      `https://api.github.com/repos/${activeGithub.owner}/${activeGithub.repo}/contents/${apiPath}`,
       {
         method: 'PUT',
         headers: {
-          Authorization: `token ${a.token}`,
+          Authorization: `token ${activeGithub.token}`,
           'Content-Type': 'application/json',
           Accept: 'application/vnd.github.v3+json',
         },
@@ -185,6 +244,7 @@ export default function App() {
         size: file.size,
         type,
         created: Date.now(),
+        accountId: storageTarget === 'github' ? activeGithub?.id : undefined,
       }
       addItem(item)
       if (storageTarget === 'github') {
@@ -224,18 +284,74 @@ export default function App() {
     })
   }
 
-  const saveGh = () => {
-    const a = getAccounts()
-    a.github = { token: ghToken.trim(), owner: ghOwner.trim(), repo: ghRepo.trim() }
-    saveAccounts(a)
-    setStatusMsg('GitHub saved')
+  const addGithubAccount = () => {
+    if (!ghToken.trim() || !ghOwner.trim() || !ghRepo.trim()) {
+      alert('Token, owner, and repo are required')
+      return
+    }
+    const acc: GitHubAccount = {
+      id: crypto.randomUUID(),
+      label: ghLabel.trim() || ghOwner.trim(),
+      token: ghToken.trim(),
+      owner: ghOwner.trim(),
+      repo: ghRepo.trim(),
+    }
+    const next: AccountsData = {
+      ...accounts,
+      github: [...accounts.github, acc],
+      activeGithubId: accounts.activeGithubId || acc.id,
+    }
+    persistAccounts(next)
+    setGhLabel('')
+    setGhToken('')
+    setGhOwner('')
+    setGhRepo('')
+    setStatusMsg('GitHub account added')
   }
 
-  const saveGd = () => {
-    const a = getAccounts()
-    a.drive = { token: gdToken.trim() }
-    saveAccounts(a)
-    setStatusMsg('Drive token saved')
+  const addDriveAccount = () => {
+    if (!gdToken.trim()) {
+      alert('Token is required')
+      return
+    }
+    const acc: DriveAccount = {
+      id: crypto.randomUUID(),
+      label: gdLabel.trim() || 'Drive',
+      token: gdToken.trim(),
+    }
+    const next: AccountsData = {
+      ...accounts,
+      drive: [...accounts.drive, acc],
+      activeDriveId: accounts.activeDriveId || acc.id,
+    }
+    persistAccounts(next)
+    setGdLabel('')
+    setGdToken('')
+    setStatusMsg('Drive account added')
+  }
+
+  const removeGithub = (id: string) => {
+    const next = {
+      ...accounts,
+      github: accounts.github.filter((g) => g.id !== id),
+      activeGithubId:
+        accounts.activeGithubId === id
+          ? accounts.github.find((g) => g.id !== id)?.id
+          : accounts.activeGithubId,
+    }
+    persistAccounts(next)
+  }
+
+  const removeDrive = (id: string) => {
+    const next = {
+      ...accounts,
+      drive: accounts.drive.filter((d) => d.id !== id),
+      activeDriveId:
+        accounts.activeDriveId === id
+          ? accounts.drive.find((d) => d.id !== id)?.id
+          : accounts.activeDriveId,
+    }
+    persistAccounts(next)
   }
 
   const changePassword = () => {
@@ -260,6 +376,7 @@ export default function App() {
     return false
   })
 
+  // ---------- LANDING (dark hero) ----------
   if (!loggedIn) {
     return (
       <div className="relative w-full h-screen overflow-hidden">
@@ -274,7 +391,7 @@ export default function App() {
 
         <nav className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-5 sm:px-8 py-5">
           <div className="flex items-center gap-2 text-white font-medium text-base">
-            <Infinity size={22} strokeWidth={1.5} />
+            <Logo className="w-9 h-9" />
             <span>CODEVAULT</span>
           </div>
 
@@ -283,9 +400,7 @@ export default function App() {
               <button
                 key={link.label}
                 className={`flex items-center gap-0.5 px-3 py-1.5 rounded-md text-sm transition-colors ${
-                  link.active
-                    ? 'bg-white/15 text-white'
-                    : 'text-white/70 hover:text-white'
+                  link.active ? 'bg-white/15 text-white' : 'text-white/70 hover:text-white'
                 }`}
               >
                 {link.label}
@@ -377,11 +492,12 @@ export default function App() {
     )
   }
 
+  // ---------- LIGHT DASHBOARD ----------
   return (
-    <div className="relative w-full h-screen overflow-hidden bg-[#0f1117] text-zinc-200 flex">
-      <aside className="w-60 border-r border-white/10 flex flex-col p-4 bg-[#14161e]">
-        <div className="flex items-center gap-2 text-white font-medium text-lg mb-8 px-2">
-          <Infinity size={22} strokeWidth={1.5} />
+    <div className="relative w-full h-screen overflow-hidden bg-slate-50 text-slate-800 flex">
+      <aside className="w-60 border-r border-slate-200 flex flex-col p-4 bg-white">
+        <div className="flex items-center gap-2 text-slate-900 font-medium text-lg mb-8 px-2">
+          <Logo className="w-9 h-9" />
           <span>CODEVAULT</span>
         </div>
 
@@ -403,8 +519,8 @@ export default function App() {
               }}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors ${
                 view === id
-                  ? 'bg-white/10 text-white'
-                  : 'text-zinc-400 hover:text-white hover:bg-white/5'
+                  ? 'bg-indigo-50 text-indigo-700 font-medium'
+                  : 'text-slate-500 hover:text-slate-800 hover:bg-slate-100'
               }`}
             >
               <Icon size={18} />
@@ -415,7 +531,7 @@ export default function App() {
 
         <button
           onClick={handleLogout}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-zinc-400 hover:text-red-400 transition-colors mt-auto"
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-500 hover:text-red-600 hover:bg-red-50 transition-colors mt-auto"
         >
           <LogOut size={18} />
           Logout
@@ -423,8 +539,8 @@ export default function App() {
       </aside>
 
       <main className="flex-1 flex flex-col overflow-hidden">
-        <header className="flex items-center justify-between px-6 py-4 border-b border-white/10">
-          <div className="text-sm text-zinc-400">
+        <header className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-white/80 backdrop-blur">
+          <div className="text-sm text-slate-500">
             {view === 'files' && currentPath}
             {view === 'templates' && 'Website Templates'}
             {view === 'prompts' && 'Prompts Library'}
@@ -437,13 +553,13 @@ export default function App() {
               <select
                 value={storageTarget}
                 onChange={(e) => setStorageTarget(e.target.value as StorageTarget)}
-                className="bg-[#1a1d27] border border-white/10 rounded-lg px-3 py-1.5 text-sm outline-none"
+                className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
               >
                 <option value="local">Local</option>
-                <option value="github">GitHub</option>
+                <option value="github">GitHub{activeGithub ? ` (${activeGithub.label})` : ''}</option>
                 <option value="drive">Google Drive</option>
               </select>
-              <label className="flex items-center gap-2 bg-white text-black text-sm font-medium px-4 py-2 rounded-full cursor-pointer hover:bg-white/90 transition-colors">
+              <label className="flex items-center gap-2 bg-indigo-600 text-white text-sm font-medium px-4 py-2 rounded-full cursor-pointer hover:bg-indigo-700 transition-colors">
                 <Upload size={16} />
                 Upload
                 <input
@@ -458,7 +574,7 @@ export default function App() {
               {view === 'files' && (
                 <button
                   onClick={addFolder}
-                  className="liquid-glass text-white text-sm font-medium px-4 py-2 rounded-full flex items-center gap-2 hover:bg-white/5 transition-colors"
+                  className="border border-slate-200 bg-white text-slate-700 text-sm font-medium px-4 py-2 rounded-full flex items-center gap-2 hover:bg-slate-50 transition-colors"
                 >
                   <FolderPlus size={16} />
                   New Folder
@@ -470,24 +586,22 @@ export default function App() {
           {view === 'prompts' && (
             <button
               onClick={addPrompt}
-              className="bg-white text-black text-sm font-medium px-4 py-2 rounded-full hover:bg-white/90 transition-colors"
+              className="bg-indigo-600 text-white text-sm font-medium px-4 py-2 rounded-full hover:bg-indigo-700 transition-colors"
             >
               + New Prompt
             </button>
           )}
         </header>
 
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-6 bg-slate-50">
           {(view === 'files' || view === 'templates') && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
               {view === 'files' && currentPath !== '/' && (
                 <button
-                  onClick={() => {
-                    setCurrentPath(currentPath.replace(/\/?[^/]+\/?$/, '') || '/')
-                  }}
-                  className="liquid-glass rounded-xl p-4 flex flex-col items-center gap-2 hover:bg-white/5 transition-colors"
+                  onClick={() => setCurrentPath(currentPath.replace(/\/?[^/]+\/?$/, '') || '/')}
+                  className="liquid-glass-light rounded-xl p-4 flex flex-col items-center gap-2 hover:bg-white transition-colors"
                 >
-                  <Folder size={32} className="text-zinc-400" />
+                  <Folder size={32} className="text-slate-400" />
                   <span className="text-sm">..</span>
                 </button>
               )}
@@ -496,9 +610,7 @@ export default function App() {
                   key={item.id}
                   onClick={() => {
                     if (item.isFolder) {
-                      setCurrentPath(
-                        (currentPath === '/' ? '' : currentPath) + '/' + item.name
-                      )
+                      setCurrentPath((currentPath === '/' ? '' : currentPath) + '/' + item.name)
                     } else if (item.data) {
                       const a = document.createElement('a')
                       a.href = item.data
@@ -510,19 +622,19 @@ export default function App() {
                     e.preventDefault()
                     if (confirm('Delete ' + item.name + '?')) deleteItem(item.id)
                   }}
-                  className="liquid-glass rounded-xl p-4 flex flex-col items-center gap-2 hover:bg-white/5 transition-colors text-left"
+                  className="liquid-glass-light rounded-xl p-4 flex flex-col items-center gap-2 hover:bg-white transition-colors text-left"
                 >
                   {item.isFolder ? (
-                    <Folder size={32} className="text-blue-400" />
+                    <Folder size={32} className="text-indigo-500" />
                   ) : (
-                    <File size={32} className="text-zinc-400" />
+                    <File size={32} className="text-slate-400" />
                   )}
-                  <span className="text-sm truncate w-full text-center">{item.name}</span>
-                  <span className="text-xs text-zinc-500">{item.storage}</span>
+                  <span className="text-sm truncate w-full text-center text-slate-700">{item.name}</span>
+                  <span className="text-xs text-slate-400">{item.storage}</span>
                 </button>
               ))}
               {filtered.length === 0 && (
-                <p className="col-span-full text-zinc-500 text-sm">
+                <p className="col-span-full text-slate-400 text-sm">
                   {view === 'templates'
                     ? 'No website templates yet. Upload HTML/CSS/JS templates here.'
                     : 'No files yet. Upload something.'}
@@ -536,107 +648,201 @@ export default function App() {
               {filtered.map((item) => (
                 <div
                   key={item.id}
-                  className="liquid-glass rounded-xl p-5"
+                  className="liquid-glass-light rounded-xl p-5"
                   onContextMenu={(e) => {
                     e.preventDefault()
                     if (confirm('Delete ' + item.name + '?')) deleteItem(item.id)
                   }}
                 >
-                  <h3 className="font-medium text-white mb-2">{item.name}</h3>
-                  <pre className="text-sm text-zinc-400 whitespace-pre-wrap font-sans">
-                    {item.content}
-                  </pre>
+                  <h3 className="font-medium text-slate-800 mb-2">{item.name}</h3>
+                  <pre className="text-sm text-slate-500 whitespace-pre-wrap font-sans">{item.content}</pre>
                 </div>
               ))}
               {filtered.length === 0 && (
-                <p className="text-zinc-500 text-sm">
-                  No prompts yet. Click “+ New Prompt” to add one.
-                </p>
+                <p className="text-slate-400 text-sm">No prompts yet. Click “+ New Prompt” to add one.</p>
               )}
             </div>
           )}
 
           {view === 'accounts' && (
-            <div className="max-w-lg space-y-6">
-              <section className="liquid-glass rounded-xl p-6">
-                <h3 className="font-medium mb-4 flex items-center gap-2">
-                  <Github size={18} /> GitHub
+            <div className="max-w-2xl space-y-8">
+              {/* GitHub accounts list */}
+              <section>
+                <h3 className="font-medium mb-3 flex items-center gap-2 text-slate-800">
+                  <Github size={18} /> GitHub accounts
                 </h3>
-                <input
-                  value={ghToken}
-                  onChange={(e) => setGhToken(e.target.value)}
-                  placeholder="Personal Access Token"
-                  className="w-full bg-black/30 border border-white/10 rounded-lg px-4 py-2.5 text-sm mb-3 outline-none focus:border-white/30"
-                />
-                <input
-                  value={ghOwner}
-                  onChange={(e) => setGhOwner(e.target.value)}
-                  placeholder="Owner (username)"
-                  className="w-full bg-black/30 border border-white/10 rounded-lg px-4 py-2.5 text-sm mb-3 outline-none focus:border-white/30"
-                />
-                <input
-                  value={ghRepo}
-                  onChange={(e) => setGhRepo(e.target.value)}
-                  placeholder="Repo name"
-                  className="w-full bg-black/30 border border-white/10 rounded-lg px-4 py-2.5 text-sm mb-4 outline-none focus:border-white/30"
-                />
-                <button
-                  onClick={saveGh}
-                  className="bg-white text-black text-sm font-medium px-5 py-2 rounded-full hover:bg-white/90 transition-colors"
-                >
-                  Save GitHub
-                </button>
+                <div className="space-y-2 mb-4">
+                  {accounts.github.map((g) => (
+                    <div
+                      key={g.id}
+                      className="liquid-glass-light rounded-xl px-4 py-3 flex items-center justify-between"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          onClick={() => persistAccounts({ ...accounts, activeGithubId: g.id })}
+                          className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
+                            (accounts.activeGithubId || accounts.github[0]?.id) === g.id
+                              ? 'bg-indigo-600 border-indigo-600 text-white'
+                              : 'border-slate-300'
+                          }`}
+                        >
+                          {(accounts.activeGithubId || accounts.github[0]?.id) === g.id && (
+                            <Check size={14} />
+                          )}
+                        </button>
+                        <div className="min-w-0">
+                          <div className="font-medium text-sm text-slate-800 truncate">{g.label}</div>
+                          <div className="text-xs text-slate-400 truncate">
+                            {g.owner}/{g.repo}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        onClick={() => removeGithub(g.id)}
+                        className="p-2 text-slate-400 hover:text-red-500 transition-colors"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  ))}
+                  {accounts.github.length === 0 && (
+                    <p className="text-sm text-slate-400">No GitHub accounts yet.</p>
+                  )}
+                </div>
+
+                <div className="liquid-glass-light rounded-xl p-5 space-y-3">
+                  <div className="text-sm font-medium text-slate-700 flex items-center gap-2">
+                    <Plus size={16} /> Add GitHub account
+                  </div>
+                  <input
+                    value={ghLabel}
+                    onChange={(e) => setGhLabel(e.target.value)}
+                    placeholder="Label (optional)"
+                    className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
+                  />
+                  <input
+                    value={ghToken}
+                    onChange={(e) => setGhToken(e.target.value)}
+                    placeholder="Personal Access Token"
+                    className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
+                  />
+                  <div className="flex gap-3">
+                    <input
+                      value={ghOwner}
+                      onChange={(e) => setGhOwner(e.target.value)}
+                      placeholder="Owner"
+                      className="flex-1 bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
+                    />
+                    <input
+                      value={ghRepo}
+                      onChange={(e) => setGhRepo(e.target.value)}
+                      placeholder="Repo"
+                      className="flex-1 bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
+                    />
+                  </div>
+                  <button
+                    onClick={addGithubAccount}
+                    className="bg-indigo-600 text-white text-sm font-medium px-5 py-2 rounded-full hover:bg-indigo-700 transition-colors"
+                  >
+                    Add GitHub
+                  </button>
+                </div>
               </section>
 
-              <section className="liquid-glass rounded-xl p-6">
-                <h3 className="font-medium mb-4">Google Drive</h3>
-                <input
-                  value={gdToken}
-                  onChange={(e) => setGdToken(e.target.value)}
-                  placeholder="OAuth Access Token"
-                  className="w-full bg-black/30 border border-white/10 rounded-lg px-4 py-2.5 text-sm mb-4 outline-none focus:border-white/30"
-                />
-                <button
-                  onClick={saveGd}
-                  className="bg-white text-black text-sm font-medium px-5 py-2 rounded-full hover:bg-white/90 transition-colors"
-                >
-                  Save Drive
-                </button>
-                <p className="text-xs text-zinc-500 mt-3">
-                  Get token from Google OAuth Playground or your own OAuth client.
-                </p>
+              {/* Drive accounts */}
+              <section>
+                <h3 className="font-medium mb-3 text-slate-800">Google Drive accounts</h3>
+                <div className="space-y-2 mb-4">
+                  {accounts.drive.map((d) => (
+                    <div
+                      key={d.id}
+                      className="liquid-glass-light rounded-xl px-4 py-3 flex items-center justify-between"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <button
+                          onClick={() => persistAccounts({ ...accounts, activeDriveId: d.id })}
+                          className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
+                            (accounts.activeDriveId || accounts.drive[0]?.id) === d.id
+                              ? 'bg-indigo-600 border-indigo-600 text-white'
+                              : 'border-slate-300'
+                          }`}
+                        >
+                          {(accounts.activeDriveId || accounts.drive[0]?.id) === d.id && (
+                            <Check size={14} />
+                          )}
+                        </button>
+                        <div className="font-medium text-sm text-slate-800 truncate">{d.label}</div>
+                      </div>
+                      <button
+                        onClick={() => removeDrive(d.id)}
+                        className="p-2 text-slate-400 hover:text-red-500 transition-colors"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  ))}
+                  {accounts.drive.length === 0 && (
+                    <p className="text-sm text-slate-400">No Drive accounts yet.</p>
+                  )}
+                </div>
+
+                <div className="liquid-glass-light rounded-xl p-5 space-y-3">
+                  <div className="text-sm font-medium text-slate-700 flex items-center gap-2">
+                    <Plus size={16} /> Add Drive account
+                  </div>
+                  <input
+                    value={gdLabel}
+                    onChange={(e) => setGdLabel(e.target.value)}
+                    placeholder="Label (optional)"
+                    className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
+                  />
+                  <input
+                    value={gdToken}
+                    onChange={(e) => setGdToken(e.target.value)}
+                    placeholder="OAuth Access Token"
+                    className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
+                  />
+                  <button
+                    onClick={addDriveAccount}
+                    className="bg-indigo-600 text-white text-sm font-medium px-5 py-2 rounded-full hover:bg-indigo-700 transition-colors"
+                  >
+                    Add Drive
+                  </button>
+                  <p className="text-xs text-slate-400">
+                    Get token from Google OAuth Playground or your own OAuth client.
+                  </p>
+                </div>
               </section>
-              {statusMsg && <p className="text-green-400 text-sm">{statusMsg}</p>}
+
+              {statusMsg && <p className="text-green-600 text-sm">{statusMsg}</p>}
             </div>
           )}
 
           {view === 'settings' && (
             <div className="max-w-lg">
-              <section className="liquid-glass rounded-xl p-6">
-                <h3 className="font-medium mb-4">Change Password</h3>
+              <section className="liquid-glass-light rounded-xl p-6">
+                <h3 className="font-medium mb-4 text-slate-800">Change Password</h3>
                 <input
                   type="password"
                   value={newPass}
                   onChange={(e) => setNewPass(e.target.value)}
                   placeholder="New password"
-                  className="w-full bg-black/30 border border-white/10 rounded-lg px-4 py-2.5 text-sm mb-3 outline-none focus:border-white/30"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm mb-3 outline-none focus:ring-2 focus:ring-indigo-200"
                 />
                 <input
                   type="email"
                   value={verifyEmail}
                   onChange={(e) => setVerifyEmail(e.target.value)}
                   placeholder="Confirm with email"
-                  className="w-full bg-black/30 border border-white/10 rounded-lg px-4 py-2.5 text-sm mb-4 outline-none focus:border-white/30"
+                  className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm mb-4 outline-none focus:ring-2 focus:ring-indigo-200"
                 />
                 <button
                   onClick={changePassword}
-                  className="bg-white text-black text-sm font-medium px-5 py-2 rounded-full hover:bg-white/90 transition-colors"
+                  className="bg-indigo-600 text-white text-sm font-medium px-5 py-2 rounded-full hover:bg-indigo-700 transition-colors"
                 >
                   Change Password
                 </button>
-                <p className="text-xs text-zinc-500 mt-3">
-                  Only {OWNER_EMAIL} can change the password.
-                </p>
+                <p className="text-xs text-slate-400 mt-3">Only {OWNER_EMAIL} can change the password.</p>
               </section>
             </div>
           )}
