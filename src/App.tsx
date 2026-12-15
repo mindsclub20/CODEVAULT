@@ -23,6 +23,7 @@ const BG_VIDEO =
 
 const OWNER_EMAIL = 'bvshyam7777@gmail.com'
 const DEFAULT_PASS = 'codevault'
+const ACCOUNTS_KEY = 'cv_accounts'
 
 type View = 'files' | 'templates' | 'prompts' | 'accounts' | 'settings'
 type StorageTarget = 'local' | 'github' | 'drive'
@@ -90,25 +91,37 @@ function setLoggedIn(v: boolean) {
 }
 
 function getAccounts(): AccountsData {
-  const raw = localStorage.getItem('cv_accounts')
+  const raw = localStorage.getItem(ACCOUNTS_KEY)
   if (!raw) return { github: [], drive: [] }
   try {
     const parsed = JSON.parse(raw)
-    // migrate old single-account shape
+    // migrate old single-account shape once and persist
     if (parsed.github && !Array.isArray(parsed.github)) {
       const g = parsed.github
-      return {
+      const migrated: AccountsData = {
         github: g.token
-          ? [{ id: crypto.randomUUID(), label: g.owner || 'GitHub', token: g.token, owner: g.owner || '', repo: g.repo || '' }]
+          ? [
+              {
+                id: crypto.randomUUID(),
+                label: g.owner || 'GitHub',
+                token: g.token,
+                owner: g.owner || '',
+                repo: g.repo || '',
+              },
+            ]
           : [],
         drive: parsed.drive?.token
           ? [{ id: crypto.randomUUID(), label: 'Drive', token: parsed.drive.token }]
           : [],
       }
+      if (migrated.github[0]) migrated.activeGithubId = migrated.github[0].id
+      if (migrated.drive[0]) migrated.activeDriveId = migrated.drive[0].id
+      localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(migrated))
+      return migrated
     }
     return {
-      github: parsed.github || [],
-      drive: parsed.drive || [],
+      github: Array.isArray(parsed.github) ? parsed.github : [],
+      drive: Array.isArray(parsed.drive) ? parsed.drive : [],
       activeGithubId: parsed.activeGithubId,
       activeDriveId: parsed.activeDriveId,
     }
@@ -118,7 +131,7 @@ function getAccounts(): AccountsData {
 }
 
 function saveAccounts(a: AccountsData) {
-  localStorage.setItem('cv_accounts', JSON.stringify(a))
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(a))
 }
 
 function getItems(): VaultItem[] {
@@ -137,9 +150,7 @@ function fileToBase64(file: File): Promise<string> {
 }
 
 function Logo({ className = 'w-8 h-8' }: { className?: string }) {
-  return (
-    <img src="/logo.svg" alt="CODEVAULT" className={className} />
-  )
+  return <img src="/logo.svg" alt="CODEVAULT" className={className} />
 }
 
 export default function App() {
@@ -156,7 +167,6 @@ export default function App() {
   const [verifyEmail, setVerifyEmail] = useState('')
   const [statusMsg, setStatusMsg] = useState('')
 
-  // form for adding accounts
   const [ghLabel, setGhLabel] = useState('')
   const [ghToken, setGhToken] = useState('')
   const [ghOwner, setGhOwner] = useState('')
@@ -170,6 +180,12 @@ export default function App() {
       setAccounts(getAccounts())
     }
   }, [loggedIn])
+
+  useEffect(() => {
+    if (!statusMsg) return
+    const t = setTimeout(() => setStatusMsg(''), 2500)
+    return () => clearTimeout(t)
+  }, [statusMsg])
 
   const handleLogin = () => {
     if (loginPass === getPass()) {
@@ -203,7 +219,8 @@ export default function App() {
     saveItems(next)
   }
 
-  const activeGithub = accounts.github.find((g) => g.id === accounts.activeGithubId) || accounts.github[0]
+  const activeGithub =
+    accounts.github.find((g) => g.id === accounts.activeGithubId) || accounts.github[0]
 
   const uploadToGitHub = async (file: File, path: string) => {
     if (!activeGithub?.token || !activeGithub.owner || !activeGithub.repo) return false
@@ -285,23 +302,29 @@ export default function App() {
   }
 
   const addGithubAccount = () => {
-    if (!ghToken.trim() || !ghOwner.trim() || !ghRepo.trim()) {
+    const token = ghToken.trim()
+    const owner = ghOwner.trim()
+    const repo = ghRepo.trim()
+    if (!token || !owner || !repo) {
       alert('Token, owner, and repo are required')
       return
     }
     const acc: GitHubAccount = {
       id: crypto.randomUUID(),
-      label: ghLabel.trim() || ghOwner.trim(),
-      token: ghToken.trim(),
-      owner: ghOwner.trim(),
-      repo: ghRepo.trim(),
+      label: ghLabel.trim() || owner,
+      token,
+      owner,
+      repo,
     }
-    const next: AccountsData = {
-      ...accounts,
-      github: [...accounts.github, acc],
-      activeGithubId: accounts.activeGithubId || acc.id,
-    }
-    persistAccounts(next)
+    setAccounts((prev) => {
+      const next: AccountsData = {
+        ...prev,
+        github: [...prev.github, acc],
+        activeGithubId: prev.activeGithubId || acc.id,
+      }
+      saveAccounts(next)
+      return next
+    })
     setGhLabel('')
     setGhToken('')
     setGhOwner('')
@@ -310,48 +333,74 @@ export default function App() {
   }
 
   const addDriveAccount = () => {
-    if (!gdToken.trim()) {
+    const token = gdToken.trim()
+    if (!token) {
       alert('Token is required')
       return
     }
     const acc: DriveAccount = {
       id: crypto.randomUUID(),
       label: gdLabel.trim() || 'Drive',
-      token: gdToken.trim(),
+      token,
     }
-    const next: AccountsData = {
-      ...accounts,
-      drive: [...accounts.drive, acc],
-      activeDriveId: accounts.activeDriveId || acc.id,
-    }
-    persistAccounts(next)
+    setAccounts((prev) => {
+      const next: AccountsData = {
+        ...prev,
+        drive: [...prev.drive, acc],
+        activeDriveId: prev.activeDriveId || acc.id,
+      }
+      saveAccounts(next)
+      return next
+    })
     setGdLabel('')
     setGdToken('')
     setStatusMsg('Drive account added')
   }
 
   const removeGithub = (id: string) => {
-    const next = {
-      ...accounts,
-      github: accounts.github.filter((g) => g.id !== id),
-      activeGithubId:
-        accounts.activeGithubId === id
-          ? accounts.github.find((g) => g.id !== id)?.id
-          : accounts.activeGithubId,
-    }
-    persistAccounts(next)
+    setAccounts((prev) => {
+      const next: AccountsData = {
+        ...prev,
+        github: prev.github.filter((g) => g.id !== id),
+        activeGithubId:
+          prev.activeGithubId === id
+            ? prev.github.find((g) => g.id !== id)?.id
+            : prev.activeGithubId,
+      }
+      saveAccounts(next)
+      return next
+    })
   }
 
   const removeDrive = (id: string) => {
-    const next = {
-      ...accounts,
-      drive: accounts.drive.filter((d) => d.id !== id),
-      activeDriveId:
-        accounts.activeDriveId === id
-          ? accounts.drive.find((d) => d.id !== id)?.id
-          : accounts.activeDriveId,
-    }
-    persistAccounts(next)
+    setAccounts((prev) => {
+      const next: AccountsData = {
+        ...prev,
+        drive: prev.drive.filter((d) => d.id !== id),
+        activeDriveId:
+          prev.activeDriveId === id
+            ? prev.drive.find((d) => d.id !== id)?.id
+            : prev.activeDriveId,
+      }
+      saveAccounts(next)
+      return next
+    })
+  }
+
+  const setActiveGithub = (id: string) => {
+    setAccounts((prev) => {
+      const next = { ...prev, activeGithubId: id }
+      saveAccounts(next)
+      return next
+    })
+  }
+
+  const setActiveDrive = (id: string) => {
+    setAccounts((prev) => {
+      const next = { ...prev, activeDriveId: id }
+      saveAccounts(next)
+      return next
+    })
   }
 
   const changePassword = () => {
@@ -376,7 +425,6 @@ export default function App() {
     return false
   })
 
-  // ---------- LANDING (dark hero) ----------
   if (!loggedIn) {
     return (
       <div className="relative w-full h-screen overflow-hidden">
@@ -492,7 +540,6 @@ export default function App() {
     )
   }
 
-  // ---------- LIGHT DASHBOARD ----------
   return (
     <div className="relative w-full h-screen overflow-hidden bg-slate-50 text-slate-800 flex">
       <aside className="w-60 border-r border-slate-200 flex flex-col p-4 bg-white">
@@ -556,7 +603,9 @@ export default function App() {
                 className="bg-white border border-slate-200 rounded-lg px-3 py-1.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
               >
                 <option value="local">Local</option>
-                <option value="github">GitHub{activeGithub ? ` (${activeGithub.label})` : ''}</option>
+                <option value="github">
+                  GitHub{activeGithub ? ` (${activeGithub.label})` : ''}
+                </option>
                 <option value="drive">Google Drive</option>
               </select>
               <label className="flex items-center gap-2 bg-indigo-600 text-white text-sm font-medium px-4 py-2 rounded-full cursor-pointer hover:bg-indigo-700 transition-colors">
@@ -666,10 +715,9 @@ export default function App() {
 
           {view === 'accounts' && (
             <div className="max-w-2xl space-y-8">
-              {/* GitHub accounts list */}
               <section>
                 <h3 className="font-medium mb-3 flex items-center gap-2 text-slate-800">
-                  <Github size={18} /> GitHub accounts
+                  <Github size={18} /> GitHub accounts ({accounts.github.length})
                 </h3>
                 <div className="space-y-2 mb-4">
                   {accounts.github.map((g) => (
@@ -679,7 +727,8 @@ export default function App() {
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <button
-                          onClick={() => persistAccounts({ ...accounts, activeGithubId: g.id })}
+                          type="button"
+                          onClick={() => setActiveGithub(g.id)}
                           className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
                             (accounts.activeGithubId || accounts.github[0]?.id) === g.id
                               ? 'bg-indigo-600 border-indigo-600 text-white'
@@ -698,6 +747,7 @@ export default function App() {
                         </div>
                       </div>
                       <button
+                        type="button"
                         onClick={() => removeGithub(g.id)}
                         className="p-2 text-slate-400 hover:text-red-500 transition-colors"
                       >
@@ -741,6 +791,7 @@ export default function App() {
                     />
                   </div>
                   <button
+                    type="button"
                     onClick={addGithubAccount}
                     className="bg-indigo-600 text-white text-sm font-medium px-5 py-2 rounded-full hover:bg-indigo-700 transition-colors"
                   >
@@ -749,9 +800,10 @@ export default function App() {
                 </div>
               </section>
 
-              {/* Drive accounts */}
               <section>
-                <h3 className="font-medium mb-3 text-slate-800">Google Drive accounts</h3>
+                <h3 className="font-medium mb-3 text-slate-800">
+                  Google Drive accounts ({accounts.drive.length})
+                </h3>
                 <div className="space-y-2 mb-4">
                   {accounts.drive.map((d) => (
                     <div
@@ -760,7 +812,8 @@ export default function App() {
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <button
-                          onClick={() => persistAccounts({ ...accounts, activeDriveId: d.id })}
+                          type="button"
+                          onClick={() => setActiveDrive(d.id)}
                           className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
                             (accounts.activeDriveId || accounts.drive[0]?.id) === d.id
                               ? 'bg-indigo-600 border-indigo-600 text-white'
@@ -774,6 +827,7 @@ export default function App() {
                         <div className="font-medium text-sm text-slate-800 truncate">{d.label}</div>
                       </div>
                       <button
+                        type="button"
                         onClick={() => removeDrive(d.id)}
                         className="p-2 text-slate-400 hover:text-red-500 transition-colors"
                       >
@@ -803,6 +857,7 @@ export default function App() {
                     className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm outline-none focus:ring-2 focus:ring-indigo-200"
                   />
                   <button
+                    type="button"
                     onClick={addDriveAccount}
                     className="bg-indigo-600 text-white text-sm font-medium px-5 py-2 rounded-full hover:bg-indigo-700 transition-colors"
                   >
@@ -814,7 +869,7 @@ export default function App() {
                 </div>
               </section>
 
-              {statusMsg && <p className="text-green-600 text-sm">{statusMsg}</p>}
+              {statusMsg && <p className="text-green-600 text-sm font-medium">{statusMsg}</p>}
             </div>
           )}
 
@@ -837,6 +892,7 @@ export default function App() {
                   className="w-full bg-white border border-slate-200 rounded-lg px-4 py-2.5 text-sm mb-4 outline-none focus:ring-2 focus:ring-indigo-200"
                 />
                 <button
+                  type="button"
                   onClick={changePassword}
                   className="bg-indigo-600 text-white text-sm font-medium px-5 py-2 rounded-full hover:bg-indigo-700 transition-colors"
                 >
