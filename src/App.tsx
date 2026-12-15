@@ -43,7 +43,13 @@ interface Accounts {
   drive?: { token: string }
 }
 
-const navLinks = [
+interface NavLink {
+  label: string
+  active?: boolean
+  dropdown?: boolean
+}
+
+const navLinks: NavLink[] = [
   { label: 'Home', active: true },
   { label: 'Wellness', dropdown: true },
   { label: 'Routine' },
@@ -74,6 +80,14 @@ function getItems(): VaultItem[] {
 }
 function saveItems(items: VaultItem[]) {
   localStorage.setItem('cv_items', JSON.stringify(items))
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.readAsDataURL(file)
+  })
 }
 
 export default function App() {
@@ -131,7 +145,33 @@ export default function App() {
     saveItems(next)
   }
 
-  const handleUpload = async (files: FileList | null, type: 'file' | 'template' | 'prompt' = 'file') => {
+  const uploadToGitHub = async (file: File, path: string) => {
+    const a = getAccounts().github
+    if (!a?.token || !a.owner || !a.repo) return false
+    const content = await fileToBase64(file)
+    const apiPath = (path === '/' ? '' : path.slice(1) + '/') + file.name
+    const res = await fetch(
+      `https://api.github.com/repos/${a.owner}/${a.repo}/contents/${apiPath}`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `token ${a.token}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/vnd.github.v3+json',
+        },
+        body: JSON.stringify({
+          message: `Upload ${file.name} via CODEVAULT`,
+          content: content.split(',')[1],
+        }),
+      }
+    )
+    return res.ok
+  }
+
+  const handleUpload = async (
+    files: FileList | null,
+    type: 'file' | 'template' | 'prompt' = 'file'
+  ) => {
     if (!files) return
     for (const file of Array.from(files)) {
       const data = await fileToBase64(file)
@@ -155,8 +195,8 @@ export default function App() {
   }
 
   const addPrompt = () => {
-    const name = prompt('Prompt name')
-    const content = prompt('Prompt content')
+    const name = window.prompt('Prompt name')
+    const content = window.prompt('Prompt content')
     if (!name || !content) return
     addItem({
       id: crypto.randomUUID(),
@@ -171,7 +211,7 @@ export default function App() {
   }
 
   const addFolder = () => {
-    const name = prompt('Folder name')
+    const name = window.prompt('Folder name')
     if (!name) return
     addItem({
       id: crypto.randomUUID(),
@@ -182,36 +222,6 @@ export default function App() {
       type: 'folder',
       created: Date.now(),
     })
-  }
-
-  const fileToBase64 = (file: File) =>
-    new Promise<string>((resolve) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result as string)
-      reader.readAsDataURL(file)
-    })
-
-  const uploadToGitHub = async (file: File, path: string) => {
-    const a = getAccounts().github
-    if (!a?.token || !a.owner || !a.repo) return false
-    const content = await fileToBase64(file)
-    const apiPath = (path === '/' ? '' : path.slice(1) + '/') + file.name
-    const res = await fetch(
-      `https://api.github.com/repos/${a.owner}/${a.repo}/contents/${apiPath}`,
-      {
-        method: 'PUT',
-        headers: {
-          Authorization: `token ${a.token}`,
-          'Content-Type': 'application/json',
-          Accept: 'application/vnd.github.v3+json',
-        },
-        body: JSON.stringify({
-          message: `Upload ${file.name} via CODEVAULT`,
-          content: content.split(',')[1],
-        }),
-      }
-    )
-    return res.ok
   }
 
   const saveGh = () => {
@@ -243,19 +253,13 @@ export default function App() {
     alert('Password changed')
   }
 
-  const filtered = items.filter(
-    (i) =>
-      i.path === currentPath &&
-      (view === 'files'
-        ? i.type === 'file' || i.type === 'folder'
-        : view === 'templates'
-          ? i.type === 'template'
-          : view === 'prompts'
-            ? i.type === 'prompt'
-            : false)
-  )
+  const filtered = items.filter((i) => {
+    if (view === 'files') return i.path === currentPath && (i.type === 'file' || i.type === 'folder')
+    if (view === 'templates') return i.type === 'template'
+    if (view === 'prompts') return i.type === 'prompt'
+    return false
+  })
 
-  // ---------- LANDING / LOGIN (liquid-glass hero) ----------
   if (!loggedIn) {
     return (
       <div className="relative w-full h-screen overflow-hidden">
@@ -268,7 +272,6 @@ export default function App() {
           src={BG_VIDEO}
         />
 
-        {/* Navbar */}
         <nav className="absolute top-0 left-0 right-0 z-20 flex items-center justify-between px-5 sm:px-8 py-5">
           <div className="flex items-center gap-2 text-white font-medium text-base">
             <Infinity size={22} strokeWidth={1.5} />
@@ -314,7 +317,6 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Mobile menu */}
         {menuOpen && (
           <div className="absolute top-[72px] left-4 right-4 z-30 md:hidden liquid-glass rounded-2xl p-4 flex flex-col gap-1">
             {navLinks.map((link) => (
@@ -340,13 +342,13 @@ export default function App() {
           </div>
         )}
 
-        {/* Hero + Login */}
         <div className="absolute bottom-0 left-0 z-20 px-6 sm:px-12 pb-10 sm:pb-16 max-w-2xl">
           <h1 className="text-white text-4xl sm:text-5xl lg:text-6xl font-medium leading-tight tracking-tight mb-4">
             Your files. Your templates. Your prompts.
           </h1>
           <p className="text-white/60 text-sm leading-relaxed mb-7 max-w-md">
-            CODEVAULT is your private drive for files, website templates, and AI prompts — stored on GitHub or Google Drive, controlled only by you.
+            CODEVAULT is your private drive for files, website templates, and AI prompts — stored on
+            GitHub or Google Drive, controlled only by you.
           </p>
 
           <div className="flex flex-col sm:flex-row flex-wrap items-start sm:items-center gap-3 mb-4">
@@ -375,10 +377,8 @@ export default function App() {
     )
   }
 
-  // ---------- DASHBOARD ----------
   return (
     <div className="relative w-full h-screen overflow-hidden bg-[#0f1117] text-zinc-200 flex">
-      {/* Sidebar */}
       <aside className="w-60 border-r border-white/10 flex flex-col p-4 bg-[#14161e]">
         <div className="flex items-center gap-2 text-white font-medium text-lg mb-8 px-2">
           <Infinity size={22} strokeWidth={1.5} />
@@ -422,7 +422,6 @@ export default function App() {
         </button>
       </aside>
 
-      {/* Main */}
       <main className="flex-1 flex flex-col overflow-hidden">
         <header className="flex items-center justify-between px-6 py-4 border-b border-white/10">
           <div className="text-sm text-zinc-400">
@@ -479,7 +478,6 @@ export default function App() {
         </header>
 
         <div className="flex-1 overflow-y-auto p-6">
-          {/* Files / Templates grid */}
           {(view === 'files' || view === 'templates') && (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
               {view === 'files' && currentPath !== '/' && (
@@ -533,7 +531,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Prompts */}
           {view === 'prompts' && (
             <div className="grid gap-4 max-w-3xl">
               {filtered.map((item) => (
@@ -559,7 +556,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Accounts */}
           {view === 'accounts' && (
             <div className="max-w-lg space-y-6">
               <section className="liquid-glass rounded-xl p-6">
@@ -614,7 +610,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Settings */}
           {view === 'settings' && (
             <div className="max-w-lg">
               <section className="liquid-glass rounded-xl p-6">
