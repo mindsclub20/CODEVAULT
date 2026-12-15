@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CODEVAULT</title>
+  <link rel="stylesheet" href="style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div id="login-screen" class="screen">
+    <div class="login-box">
+      <h1>CODEVAULT</h1>
+      <p>Personal Drive</p>
+      <input type="password" id="login-pass" placeholder="Password">
+      <button id="login-btn">Login</button>
+      <p id="login-error" class="error"></p>
+    </div>
+  </div>
+
+  <div id="app" class="screen hidden">
+    <aside class="sidebar">
+      <div class="logo">CODEVAULT</div>
+      <nav>
+        <button class="nav-btn active" data-view="files">My Files</button>
+        <button class="nav-btn" data-view="templates">Templates</button>
+        <button class="nav-btn" data-view="accounts">Accounts</button>
+        <button class="nav-btn" data-view="settings">Settings</button>
+      </nav>
+      <button id="logout-btn" class="logout">Logout</button>
+    </aside>
+
+    <main>
+      <header>
+        <div class="path" id="current-path">/</div>
+        <div class="actions">
+          <input type="file" id="file-input" multiple hidden>
+          <button id="upload-btn">Upload</button>
+          <button id="new-folder-btn">New Folder</button>
+          <select id="storage-target">
+            <option value="local">Local</option>
+            <option value="github">GitHub</option>
+            <option value="drive">Google Drive</option>
+          </select>
+        </div>
+      </header>
+
+      <div id="files-view" class="view">
+        <div class="file-grid" id="file-list"></div>
+      </div>
+
+      <div id="templates-view" class="view hidden">
+        <div class="file-grid" id="template-list"></div>
+      </div>
+
+      <div id="accounts-view" class="view hidden">
+        <h2>Connected Accounts</h2>
+        <section>
+          <h3>GitHub</h3>
+          <input type="text" id="gh-token" placeholder="Personal Access Token">
+          <input type="text" id="gh-owner" placeholder="Owner (username)">
+          <input type="text" id="gh-repo" placeholder="Repo name">
+          <button id="save-gh">Save GitHub</button>
+          <div id="gh-status"></div>
+        </section>
+        <section>
+          <h3>Google Drive</h3>
+          <input type="text" id="gd-token" placeholder="OAuth Access Token">
+          <button id="save-gd">Save Drive</button>
+          <div id="gd-status"></div>
+          <p class="note">Get token from Google OAuth Playground or your own OAuth client.</p>
+        </section>
+      </div>
+
+      <div id="settings-view" class="view hidden">
+        <h2>Settings</h2>
+        <section>
+          <h3>Change Password</h3>
+          <input type="password" id="new-pass" placeholder="New password">
+          <input type="email" id="verify-email" placeholder="Confirm with email">
+          <button id="change-pass">Change Password</button>
+          <p class="note">Only bvshyam7777@gmail.com can change the password.</p>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
