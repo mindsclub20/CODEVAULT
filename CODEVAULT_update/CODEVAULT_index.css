@@ -1,0 +1,119 @@
+@import url('https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --gd-sidebar: #F8FAFD;
+  --gd-canvas: #FFFFFF;
+  --gd-border: #E1E3E1;
+  --gd-blue: #0B57D0;
+  --gd-blue-soft: #C2E7FF;
+  --gd-hover: #F0F4F9;
+  --gd-text: #1F1F1F;
+  --gd-muted: #5F6368;
+  --gd-search: #EDF2FC;
+}
+
+* {
+  font-family: 'Google Sans', 'Roboto', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+body {
+  background: #fff;
+  color: var(--gd-text);
+}
+
+/* Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #c4c7c5;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a8aba9;
+}
+
+/* Liquid glass kept for login hero only */
+.liquid-glass {
+  background: rgba(255, 255, 255, 0.01);
+  background-blend-mode: luminosity;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border: none;
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.1);
+  position: relative;
+  overflow: hidden;
+}
+
+.liquid-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1.4px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.45) 0%,
+    rgba(255, 255, 255, 0.15) 20%,
+    rgba(255, 255, 255, 0) 40%,
+    rgba(255, 255, 255, 0) 60%,
+    rgba(255, 255, 255, 0.15) 80%,
+    rgba(255, 255, 255, 0.45) 100%
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Google Drive style helpers */
+.gd-sidebar {
+  background: var(--gd-sidebar);
+}
+
+.gd-canvas {
+  background: var(--gd-canvas);
+  border-top-left-radius: 16px;
+}
+
+.gd-pill-active {
+  background: var(--gd-blue-soft);
+  color: var(--gd-blue);
+}
+
+.gd-search {
+  background: var(--gd-search);
+}
+
+.gd-card {
+  background: #F0F4F9;
+}
+
+.gd-row:hover {
+  background: var(--gd-hover);
+}
+
+.gd-blue-btn {
+  background: var(--gd-blue);
+  color: white;
+}
+.gd-blue-btn:hover {
+  background: #0842a0;
+}
+
+/* Toast animation */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.toast-enter {
+  animation: toast-in 0.25s ease-out;
+}
