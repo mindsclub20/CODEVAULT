@@ -16,5 +16,11 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src", "CODEVAULT_update", "CODEVAULT_App_multi.tsx", "vaultAuth.ts"]
+  "include": [
+    "src",
+    "CODEVAULT_update",
+    "CODEVAULT_App_multi.tsx",
+    "CODEVAULT_App_multi (1).tsx",
+    "vaultAuth.ts"
+  ]
 }
