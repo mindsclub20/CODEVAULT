@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import App from './App.tsx'
+import App from '../CODEVAULT_update/CODEVAULT_App.tsx'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
