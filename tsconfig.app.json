@@ -21,6 +21,7 @@
     "CODEVAULT_update",
     "CODEVAULT_App_multi.tsx",
     "CODEVAULT_App_multi (1).tsx",
+    "CODEVAULT_App_multi_signin.tsx",
     "vaultAuth.ts"
   ]
 }
